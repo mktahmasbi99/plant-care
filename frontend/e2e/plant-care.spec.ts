@@ -36,10 +36,11 @@ test('brand returns to Today from every page', async ({ page }) => {
   await expect(today).toBeVisible()
 })
 
-test('searches plants by display, scientific, and short names', async ({ page }) => {
+test('search toggles focus, filters both names, clears, and handles no matches', async ({ page }) => {
   const suffix = Date.now()
   const plants = [
-    { species: `Scientific fern ${suffix}`, nickname: `Short fern ${suffix}` },
+    { species: `Kalanchoe blossfeldiana ${suffix}`, nickname: `Flaming Katy ${suffix}` },
+    { species: `Flaming Katy red ${suffix}`, nickname: `Flaming Katy pink ${suffix}` },
     { species: `Scientific palm ${suffix}`, nickname: `Short palm ${suffix}` },
   ]
   for (const plant of plants) {
@@ -48,14 +49,37 @@ test('searches plants by display, scientific, and short names', async ({ page })
   }
 
   await page.goto('/')
+  const searchButton = page.getByRole('button', { name: 'Search plants' })
+  await expect(searchButton).toHaveAttribute('aria-expanded', 'false')
+  await searchButton.click()
   const search = page.getByRole('searchbox', { name: 'Search plants' })
-  await search.fill(`Scientific fern ${suffix}`)
-  await expect(page.getByRole('button', { name: `Open Short fern ${suffix}` })).toBeVisible()
+  await expect(search).toBeFocused()
+  await search.fill('FL')
+  await expect(page.getByRole('button', { name: `Open Flaming Katy ${suffix}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Open Flaming Katy pink ${suffix}` })).toBeVisible()
   await expect(page.getByRole('button', { name: `Open Short palm ${suffix}` })).toHaveCount(0)
+  await page.getByRole('button', { name: `Open Flaming Katy ${suffix}` }).click()
+  await page.getByRole('button', { name: 'Go to Today' }).click()
+  await expect(search).toHaveValue('FL')
+  await page.getByRole('button', { name: 'Previous day' }).click()
+  await expect(search).toHaveValue('FL')
 
-  await search.fill(`Short palm ${suffix}`)
+  await search.fill(`Kalanchoe blossfeldiana ${suffix}`)
+  await expect(page.getByRole('button', { name: `Open Flaming Katy ${suffix}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Open Flaming Katy pink ${suffix}` })).toHaveCount(0)
+  await search.fill(`nothing matches ${suffix}`)
+  await expect(page.getByText('No plants match your search.')).toBeVisible()
+  await search.fill('')
   await expect(page.getByRole('button', { name: `Open Short palm ${suffix}` })).toBeVisible()
-  await expect(page.getByRole('button', { name: `Open Short fern ${suffix}` })).toHaveCount(0)
+  await search.fill(`Short palm ${suffix}`)
+  await search.press('Escape')
+  await expect(search).toHaveCount(0)
+  await expect(searchButton).toBeFocused()
+  await expect(page.getByRole('button', { name: `Open Flaming Katy ${suffix}` })).toBeVisible()
+  await searchButton.click()
+  await expect(page.getByRole('searchbox', { name: 'Search plants' })).toHaveValue('')
+  await searchButton.click()
+  await expect(page.getByRole('searchbox', { name: 'Search plants' })).toHaveCount(0)
 })
 
 test('settings disclosures start closed and open independently', async ({ page }) => {
@@ -264,6 +288,38 @@ test('reordering cards requires a press and hold on the drag handle', async ({ p
   await page.mouse.up()
   currentOrder = await order()
   expect(currentOrder.indexOf(`Open Hold second ${suffix}`)).toBeLessThan(currentOrder.indexOf(`Open Hold first ${suffix}`))
+})
+
+test('filtered reordering preserves hidden plant positions after reload', async ({ page }) => {
+  const existing = await (await page.request.get('/api/plants')).json()
+  for (const plant of existing) await page.request.post(`/api/plants/${plant.id}/archive`)
+  await page.goto('/')
+  const suffix = Date.now()
+  const create = async (species: string, nickname: string) => {
+    await page.getByRole('button', { name: 'Add plant' }).click()
+    await page.getByLabel('Species').fill(species)
+    await page.getByLabel(/Nickname/).fill(nickname)
+    await page.getByRole('button', { name: /add plant/i }).last().click()
+  }
+  await create(`Hidden ${suffix}`, `Hidden ${suffix}`)
+  await create(`Match one ${suffix}`, `Match one ${suffix}`)
+  await create(`Match two ${suffix}`, `Match two ${suffix}`)
+  await page.getByRole('button', { name: 'Search plants' }).click()
+  await page.getByRole('searchbox', { name: 'Search plants' }).fill(`Match`)
+  const first = page.locator('article.plant-card').filter({ has: page.getByRole('button', { name: `Open Match one ${suffix}` }) })
+  const second = page.locator('article.plant-card').filter({ has: page.getByRole('button', { name: `Open Match two ${suffix}` }) })
+  const source = await first.getByRole('button', { name: `Reorder Match one ${suffix}` }).boundingBox()
+  const target = await second.boundingBox()
+  if (!source || !target) throw new Error('Filtered plants are not visible for reordering.')
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2)
+  await page.mouse.down()
+  await page.waitForTimeout(500)
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await page.reload()
+  const plants = await (await page.request.get('/api/dashboard')).json()
+  const names = plants.plants.map((plant: { display_name: string }) => plant.display_name)
+  expect(names).toEqual([`Hidden ${suffix}`, `Match two ${suffix}`, `Match one ${suffix}`])
 })
 
 test('notebook reads, edits, dates drafts, and protects unsaved changes', async ({ page }) => {

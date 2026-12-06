@@ -2,7 +2,8 @@ name: CI and container
 
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -58,9 +59,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
-        with: { context: ., push: false, platforms: linux/amd64 }
+        with: { context: ., push: false, platforms: linux/amd64,linux/arm64 }
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
     needs: [backend, frontend, e2e, docker]
     runs-on: ubuntu-latest
     steps:
@@ -77,7 +78,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/plant-care
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=sha,prefix=sha-
       - uses: docker/build-push-action@v6
         with:
@@ -86,3 +88,46 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [backend, frontend, e2e, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: Verify release tag and declared versions
+        id: release
+        run: |
+          python - "$GITHUB_REF_NAME" <<'PY'
+          import json, os, pathlib, re, subprocess, sys, tomllib
+          tag = sys.argv[1]
+          match = re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag)
+          if not match:
+              raise SystemExit(f"Invalid release tag: {tag}")
+          subprocess.run(["git", "fetch", "origin", "master"], check=True)
+          subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"], check=True)
+          expected = ".".join(match.groups())
+          backend = tomllib.loads(pathlib.Path("backend/pyproject.toml").read_text())["project"]["version"]
+          main = re.search(r'version="([^"]+)"', pathlib.Path("backend/app/main.py").read_text()).group(1)
+          package = json.loads(pathlib.Path("frontend/package.json").read_text())["version"]
+          lock = json.loads(pathlib.Path("frontend/package-lock.json").read_text())["version"]
+          versions = {"backend": backend, "API": main, "frontend": package, "lockfile": lock}
+          if any(version != expected for version in versions.values()):
+              raise SystemExit(f"Tag {expected} does not match declared versions: {versions}")
+          print(f"Verified {tag} on master with matching versions")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={expected}", file=output)
+          PY
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/${{ github.repository_owner }}/plant-care:${{ steps.release.outputs.version }}

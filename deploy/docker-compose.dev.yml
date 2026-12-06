@@ -1,0 +1,13 @@
+name: plant-care-dev
+services:
+  plant-care-dev:
+    image: ghcr.io/mktahmasbi99/plant-care:dev
+    container_name: plant-care-dev
+    restart: unless-stopped
+    ports:
+      - "${PLANT_CARE_DEV_PORT:-8001}:8000"
+    environment:
+      TZ: ${TZ:-Europe/Warsaw}
+      PLANT_CARE_DB: /data/plant_care.sqlite3
+    volumes:
+      - ./data-dev:/data

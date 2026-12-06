@@ -32,6 +32,7 @@ import {
   NotebookText,
   Pencil,
   Plus,
+  Search,
   Sprout,
   Upload,
   X,
@@ -890,6 +891,9 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [plantSearch, setPlantSearch] = useState("");
+  const [plantSearchOpen, setPlantSearchOpen] = useState(false);
+  const plantSearchInput = useRef<HTMLInputElement>(null);
+  const plantSearchButton = useRef<HTMLButtonElement>(null);
   const [detail, setDetail] = useState<PlantDetail | null>(null);
   const [fertilizers, setFertilizers] = useState<Fertilizer[]>([]);
   const [error, setError] = useState("");
@@ -901,6 +905,14 @@ export function App() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const viewedDate = useRef<string | undefined>(undefined);
   const actualToday = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (plantSearchOpen) plantSearchInput.current?.focus();
+  }, [plantSearchOpen]);
+  const closePlantSearch = () => {
+    setPlantSearchOpen(false);
+    setPlantSearch("");
+    requestAnimationFrame(() => plantSearchButton.current?.focus());
+  };
   const reload = useCallback(async () => {
     try {
       const [next, products] = await Promise.all([
@@ -1126,13 +1138,26 @@ export function App() {
           </div>
         )}
         {page === "home" && (
-          <button
-            className="icon-button"
-            aria-label="Add plant"
-            onClick={() => setPage("add")}
-          >
-            <Plus />
-          </button>
+          <div className="home-header-actions">
+            <button
+              ref={plantSearchButton}
+              type="button"
+              className="icon-button"
+              aria-label="Search plants"
+              aria-expanded={plantSearchOpen}
+              onClick={() => plantSearchOpen ? closePlantSearch() : setPlantSearchOpen(true)}
+            >
+              <Search />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Add plant"
+              onClick={() => setPage("add")}
+            >
+              <Plus />
+            </button>
+          </div>
         )}
       </header>
       {offline && (
@@ -1152,15 +1177,21 @@ export function App() {
         <section className="page">
           {dashboard ? (
             <>
-              <label className="plant-search">
-                <span>Search plants</span>
-                <input
-                  type="search"
-                  value={plantSearch}
-                  onChange={(event) => setPlantSearch(event.target.value)}
-                  placeholder="Name, scientific name, or short name"
-                />
-              </label>
+              {plantSearchOpen && (
+                <label className="plant-search">
+                  <span>Search plants</span>
+                  <input
+                    ref={plantSearchInput}
+                    type="search"
+                    value={plantSearch}
+                    onChange={(event) => setPlantSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") closePlantSearch();
+                    }}
+                    placeholder="Name, scientific name, or short name"
+                  />
+                </label>
+              )}
               {dashboard.plants.length ? (
                 <PlantList
                   plants={visiblePlants}

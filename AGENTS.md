@@ -41,6 +41,8 @@ Add focused pytest coverage for API validation, migration behavior, and scheduli
 
 ## Commit & Pull Request Guidelines
 
+Start future Plant Care work from `dev`. Promotion to `master` requires the user's explicit approval.
+
 Use a short imperative subject followed by an explanatory body, for example:
 
 ```text

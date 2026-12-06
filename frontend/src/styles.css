@@ -71,10 +71,12 @@ header.home-header .home-brand {
   grid-column: 1;
   grid-row: 1;
 }
-header.home-header > .icon-button {
+header.home-header > .home-header-actions {
   grid-column: 3;
   grid-row: 1;
   justify-self: end;
+  display: flex;
+  gap: 0.35rem;
 }
 header.home-header .home-date-control {
   grid-column: 1 / -1;
