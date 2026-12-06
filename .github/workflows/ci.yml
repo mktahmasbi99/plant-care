@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
-        with: { context: ., push: false, platforms: linux/amd64,linux/arm64 }
+        with: { context: ., push: false, platforms: "linux/amd64,linux/arm64" }
   publish:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
     needs: [backend, frontend, e2e, docker]
